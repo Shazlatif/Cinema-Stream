@@ -1,0 +1,1124 @@
+import { useState, useEffect, useRef } from "react";
+
+// ─── Inject Google Fonts ───────────────────────────────────────────────────
+(() => {
+  if (!document.getElementById("cs-fonts")) {
+    const l = document.createElement("link");
+    l.id = "cs-fonts"; l.rel = "stylesheet";
+    l.href = "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400;1,700&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&display=swap";
+    document.head.appendChild(l);
+  }
+})();
+
+// ─── Constants ─────────────────────────────────────────────────────────────
+const SK = "cinemastream:movies:v2";
+const GENRES = ["Action","Comedy","Drama","Horror","Sci-Fi","Thriller","Romance","Documentary","Animation","Fantasy"];
+
+const uid = () => "m" + Date.now() + Math.random().toString(36).slice(2, 7);
+
+const SAMPLES = [
+  { id:"s1", title:"The Last Signal", description:"A lone astronaut on a dying space station receives a cryptic transmission from Earth — but Earth went silent three years ago. A haunting journey into isolation, memory, and the cost of hope.", genre:["Sci-Fi","Thriller"], year:2023, duration:"1h 54m", rating:"8.2", posterUrl:"https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?w=500&q=80", videoUrl:"", featured:true, createdAt:1700000001 },
+  { id:"s2", title:"Crimson Rain", description:"In the underbelly of a rain-soaked city, a hardboiled detective and a brilliant young hacker race against time to expose a conspiracy that reaches the highest levels of power.", genre:["Thriller","Drama"], year:2024, duration:"2h 11m", rating:"7.9", posterUrl:"https://images.unsplash.com/photo-1478720568477-152d9b164e26?w=500&q=80", videoUrl:"", featured:false, createdAt:1700000002 },
+  { id:"s3", title:"Echo Chamber", description:"A sound engineer discovers that specific audio frequencies open portals to parallel timelines — but each journey changes who he fundamentally is, until he can no longer recognize himself.", genre:["Sci-Fi","Drama"], year:2022, duration:"1h 48m", rating:"8.5", posterUrl:"https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&q=80", videoUrl:"", featured:false, createdAt:1700000003 },
+  { id:"s4", title:"Wild Meridian", description:"Three strangers on a cross-country road trip discover their lives have been invisibly entangled since childhood in ways that defy every rational explanation.", genre:["Drama","Romance"], year:2024, duration:"1h 59m", rating:"7.6", posterUrl:"https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=500&q=80", videoUrl:"", featured:false, createdAt:1700000004 },
+  { id:"s5", title:"Iron Veil", description:"Elite soldiers excavating a classified bunker uncover an ancient underground civilization — one that never intended to be found, and will stop at nothing to stay that way.", genre:["Action","Fantasy"], year:2023, duration:"2h 24m", rating:"7.3", posterUrl:"https://images.unsplash.com/photo-1440404653325-ab127d49abc1?w=500&q=80", videoUrl:"", featured:false, createdAt:1700000005 },
+  { id:"s6", title:"The Quiet Hours", description:"A grief-stricken composer retreats to a remote village where music doesn't just move people — it physically reshapes the fabric of reality around them.", genre:["Drama","Fantasy"], year:2022, duration:"1h 42m", rating:"9.1", posterUrl:"https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?w=500&q=80", videoUrl:"", featured:true, createdAt:1700000006 },
+  { id:"s7", title:"Glass Frontier", description:"In 2089, a Mars terraforming crew makes a discovery that rewrites human history: the red planet is already inhabited, by something that has been waiting millions of years.", genre:["Sci-Fi","Horror"], year:2024, duration:"2h 06m", rating:"8.0", posterUrl:"https://images.unsplash.com/photo-1614728263952-84ea256f9679?w=500&q=80", videoUrl:"", featured:false, createdAt:1700000007 },
+  { id:"s8", title:"Laughter & Ruin", description:"A comedian's meteoric rise to fame collides with the quiet unraveling of his personal life in this painfully honest tragicomedy about the price of making people laugh.", genre:["Comedy","Drama"], year:2023, duration:"1h 36m", rating:"8.3", posterUrl:"https://images.unsplash.com/photo-1485846234645-a62644f84728?w=500&q=80", videoUrl:"", featured:false, createdAt:1700000008 },
+];
+
+// ─── Storage ───────────────────────────────────────────────────────────────
+async function loadMovies() {
+  try {
+    const r = await window.storage.get(SK);
+    if (r && r.value) return JSON.parse(r.value);
+  } catch (_) {}
+  return SAMPLES;
+}
+async function saveMovies(movies) {
+  try { await window.storage.set(SK, JSON.stringify(movies)); } catch (_) {}
+}
+
+// ─── Tiny atoms ────────────────────────────────────────────────────────────
+function Stars({ rating }) {
+  const n = Math.round(parseFloat(rating) / 2);
+  return (
+    <span style={{ color: "#f5c842", fontSize: 13 }}>
+      {"★".repeat(Math.max(0,n))}{"☆".repeat(Math.max(0,5-n))}
+      <span style={{ color: "#6b6b8a", marginLeft: 6, fontSize: 12 }}>{rating}/10</span>
+    </span>
+  );
+}
+
+function GenrePills({ genres }) {
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+      {genres.map(g => (
+        <span key={g} style={{
+          background: "rgba(201,164,99,0.12)", border: "1px solid rgba(201,164,99,0.28)",
+          color: "#c9a463", borderRadius: 4, padding: "2px 10px", fontSize: 10,
+          fontFamily: "'DM Sans', sans-serif", fontWeight: 600,
+          letterSpacing: "0.07em", textTransform: "uppercase"
+        }}>{g}</span>
+      ))}
+    </div>
+  );
+}
+
+function GoldBtn({ children, onClick, style = {} }) {
+  const [hov, setHov] = useState(false);
+  return (
+    <button onClick={onClick}
+      onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
+      style={{
+        background: hov ? "#dbb96e" : "#c9a463", color: "#0a0a15",
+        border: "none", borderRadius: 6, padding: "11px 26px", cursor: "pointer",
+        fontFamily: "'DM Sans', sans-serif", fontSize: 14, fontWeight: 600,
+        transform: hov ? "scale(1.03)" : "scale(1)",
+        boxShadow: hov ? "0 8px 28px rgba(201,164,99,0.4)" : "none",
+        transition: "all 0.2s", ...style
+      }}>{children}</button>
+  );
+}
+
+function GhostBtn({ children, onClick, active = false, style = {} }) {
+  const [hov, setHov] = useState(false);
+  return (
+    <button onClick={onClick}
+      onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
+      style={{
+        background: active ? "rgba(201,164,99,0.12)" : hov ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.04)",
+        color: active ? "#c9a463" : hov ? "#e8e8f0" : "#9090b0",
+        border: active ? "1px solid rgba(201,164,99,0.35)" : "1px solid rgba(255,255,255,0.1)",
+        borderRadius: 6, padding: "8px 18px", cursor: "pointer",
+        fontFamily: "'DM Sans', sans-serif", fontSize: 13, fontWeight: 500,
+        transition: "all 0.2s", ...style
+      }}>{children}</button>
+  );
+}
+
+// ─── Movie Card ─────────────────────────────────────────────────────────────
+function MovieCard({ movie, onClick }) {
+  const [hov, setHov] = useState(false);
+  return (
+    <div onClick={() => onClick(movie)}
+      onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
+      style={{
+        position: "relative", cursor: "pointer", borderRadius: 8,
+        overflow: "hidden", width: 185, flexShrink: 0,
+        transform: hov ? "scale(1.07) translateY(-5px)" : "scale(1)",
+        transition: "transform 0.28s cubic-bezier(0.4,0,0.2,1), box-shadow 0.28s",
+        boxShadow: hov
+          ? "0 24px 64px rgba(0,0,0,0.85), 0 0 0 1px rgba(201,164,99,0.25)"
+          : "0 4px 20px rgba(0,0,0,0.5)"
+      }}>
+      {/* Poster */}
+      <div style={{ width: 185, height: 278, background: "#1a1a2e", position: "relative" }}>
+        {movie.posterUrl
+          ? <img src={movie.posterUrl} alt={movie.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          : <div style={{
+              width: "100%", height: "100%",
+              background: "linear-gradient(145deg,#1a1a3e,#2a1040,#0d2030)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              color: "#3a3a6a", fontSize: 36
+            }}>🎬</div>
+        }
+      </div>
+      {/* Overlay */}
+      <div style={{
+        position: "absolute", inset: 0,
+        background: hov
+          ? "linear-gradient(to top,rgba(0,0,0,0.98) 0%,rgba(0,0,0,0.4) 55%,transparent 100%)"
+          : "linear-gradient(to top,rgba(0,0,0,0.75) 0%,transparent 55%)",
+        transition: "background 0.28s",
+        display: "flex", flexDirection: "column", justifyContent: "flex-end",
+        padding: "12px 10px"
+      }}>
+        <div style={{
+          fontFamily: "'Playfair Display', serif", color: "#fff",
+          fontSize: 13, fontWeight: 700, lineHeight: 1.35, marginBottom: 4
+        }}>{movie.title}</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ color: "#f5c842", fontSize: 11 }}>★ {movie.rating}</span>
+          <span style={{ color: "#4a4a6a", fontSize: 11 }}>·</span>
+          <span style={{ color: "#9090b0", fontSize: 11 }}>{movie.year}</span>
+        </div>
+        {hov && (
+          <div style={{
+            marginTop: 10,
+            background: "#c9a463", color: "#0a0a15",
+            borderRadius: 5, padding: "7px 0",
+            fontFamily: "'DM Sans', sans-serif", fontSize: 12, fontWeight: 700,
+            textAlign: "center", letterSpacing: "0.04em"
+          }}>▶ PLAY NOW</div>
+        )}
+      </div>
+      {movie.featured && (
+        <div style={{
+          position: "absolute", top: 10, left: 10,
+          background: "#c9a463", color: "#0a0a15",
+          fontSize: 9, fontWeight: 700, padding: "3px 7px", borderRadius: 3,
+          fontFamily: "'DM Sans', sans-serif", letterSpacing: "0.1em"
+        }}>FEATURED</div>
+      )}
+    </div>
+  );
+}
+
+// ─── Horizontal Scroll Row ──────────────────────────────────────────────────
+function MovieRow({ title, movies, onMovieClick }) {
+  if (!movies.length) return null;
+  return (
+    <div style={{ marginBottom: 44 }}>
+      <h2 style={{
+        fontFamily: "'Playfair Display', serif", color: "#e8e8f0",
+        fontSize: 21, fontWeight: 700, marginBottom: 18,
+        borderLeft: "3px solid #c9a463", paddingLeft: 14,
+        display: "flex", alignItems: "center", gap: 10
+      }}>
+        {title}
+        <span style={{ fontSize: 13, color: "#4a4a6a", fontFamily: "'DM Sans',sans-serif", fontWeight: 400 }}>
+          {movies.length} title{movies.length !== 1 ? "s" : ""}
+        </span>
+      </h2>
+      <div style={{
+        display: "flex", gap: 16, overflowX: "auto", paddingBottom: 6,
+        scrollbarWidth: "thin", scrollbarColor: "#2a2a4a transparent"
+      }}>
+        {movies.map(m => <MovieCard key={m.id} movie={m} onClick={onMovieClick} />)}
+      </div>
+    </div>
+  );
+}
+
+// ─── Hero Section ───────────────────────────────────────────────────────────
+function HeroSection({ movie, onPlay, onInfo }) {
+  if (!movie) return null;
+  return (
+    <div style={{
+      position: "relative", width: "100%", height: 620,
+      overflow: "hidden", marginBottom: 52
+    }}>
+      {movie.posterUrl && (
+        <img src={movie.posterUrl} alt="" style={{
+          position: "absolute", inset: 0, width: "100%", height: "100%",
+          objectFit: "cover", filter: "blur(3px) brightness(0.35)", transform: "scale(1.08)"
+        }} />
+      )}
+      {/* Gradient masks */}
+      <div style={{
+        position: "absolute", inset: 0,
+        background: "linear-gradient(105deg, rgba(8,8,16,0.97) 35%, rgba(8,8,16,0.25) 100%)"
+      }} />
+      <div style={{
+        position: "absolute", inset: 0,
+        background: "linear-gradient(to top, rgba(8,8,16,1) 0%, transparent 40%)"
+      }} />
+      {/* Decorative gold line */}
+      <div style={{
+        position: "absolute", left: 0, top: 0, bottom: 0, width: 3,
+        background: "linear-gradient(to bottom, transparent, #c9a463, transparent)"
+      }} />
+      {/* Content */}
+      <div style={{
+        position: "relative", zIndex: 2, height: "100%",
+        display: "flex", flexDirection: "column", justifyContent: "center",
+        padding: "0 64px", maxWidth: 680
+      }}>
+        <div style={{
+          color: "#c9a463", fontFamily: "'DM Sans', sans-serif",
+          fontSize: 10, fontWeight: 600, letterSpacing: "0.25em",
+          textTransform: "uppercase", marginBottom: 14,
+          display: "flex", alignItems: "center", gap: 10
+        }}>
+          <span style={{ display: "inline-block", width: 30, height: 1, background: "#c9a463" }} />
+          Featured Presentation
+        </div>
+        <h1 style={{
+          fontFamily: "'Playfair Display', serif", color: "#fff",
+          fontSize: 62, fontWeight: 900, lineHeight: 1.08, margin: "0 0 18px",
+          textShadow: "0 4px 30px rgba(0,0,0,0.6)"
+        }}>{movie.title}</h1>
+        <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 16, flexWrap: "wrap" }}>
+          <Stars rating={movie.rating} />
+          <span style={{ color: "#3a3a5a" }}>·</span>
+          <span style={{ color: "#9090b0", fontFamily: "'DM Sans',sans-serif", fontSize: 13 }}>{movie.year}</span>
+          <span style={{ color: "#3a3a5a" }}>·</span>
+          <span style={{ color: "#9090b0", fontFamily: "'DM Sans',sans-serif", fontSize: 13 }}>{movie.duration}</span>
+        </div>
+        <GenrePills genres={movie.genre} />
+        <p style={{
+          color: "#a0a0bc", fontFamily: "'DM Sans', sans-serif",
+          fontSize: 15, lineHeight: 1.8, margin: "18px 0 30px", maxWidth: 540
+        }}>{movie.description}</p>
+        <div style={{ display: "flex", gap: 12 }}>
+          <GoldBtn onClick={() => onPlay(movie)}>▶ &nbsp;Play Now</GoldBtn>
+          <GhostBtn onClick={() => onInfo(movie)}>ℹ &nbsp;More Info</GhostBtn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Navbar ──────────────────────────────────────────────────────────────────
+function Navbar({ view, setView, movies }) {
+  const [mobileSearch, setMobileSearch] = useState(false);
+  return (
+    <nav style={{
+      position: "sticky", top: 0, zIndex: 200,
+      background: "rgba(8,8,16,0.93)", backdropFilter: "blur(24px)",
+      borderBottom: "1px solid rgba(255,255,255,0.06)",
+      display: "flex", alignItems: "center",
+      padding: "0 40px", height: 62, gap: 4
+    }}>
+      <div onClick={() => setView("home")} style={{
+        fontFamily: "'Playfair Display', serif", color: "#c9a463",
+        fontSize: 20, fontWeight: 900, cursor: "pointer",
+        letterSpacing: "-0.01em", marginRight: 28, flexShrink: 0,
+        display: "flex", alignItems: "center", gap: 8
+      }}>
+        <span style={{ fontSize: 18 }}>◈</span> CINÉMA
+      </div>
+      {[["home", "Home"], ["browse", "Browse"], ["about", "About"], ["contact", "Contact"]].map(([v, label]) => (
+        <button key={v} onClick={() => setView(v)} style={{
+          background: "none", border: "none", borderBottom: view === v ? "2px solid #c9a463" : "2px solid transparent",
+          cursor: "pointer", fontFamily: "'DM Sans', sans-serif",
+          fontSize: 14, fontWeight: 500,
+          color: view === v ? "#e8e8f0" : "#6b6b8a",
+          padding: "0 14px", height: "100%",
+          transition: "color 0.2s, border-color 0.2s"
+        }}>{label}</button>
+      ))}
+      <div style={{ flex: 1 }} />
+      <span style={{ color: "#4a4a6a", fontFamily: "'DM Sans',sans-serif", fontSize: 12, marginRight: 16 }}>
+        {movies.length} titles
+      </span>
+      <GhostBtn active={view === "admin"} onClick={() => setView(view === "admin" ? "home" : "admin")}>
+        ⚙ Admin
+      </GhostBtn>
+    </nav>
+  );
+}
+
+// ─── Home View ───────────────────────────────────────────────────────────────
+function HomeView({ movies, setView, setSelectedMovie }) {
+  const featured = movies.find(m => m.featured) || movies[0];
+  const go = m => { setSelectedMovie(m); setView("player"); };
+
+  const byGenre = {};
+  GENRES.forEach(g => {
+    const list = movies.filter(m => Array.isArray(m.genre) && m.genre.includes(g));
+    if (list.length >= 1) byGenre[g] = list;
+  });
+
+  return (
+    <div>
+      <HeroSection movie={featured} onPlay={go} onInfo={go} />
+      <div style={{ padding: "0 40px 60px" }}>
+        <MovieRow title="All Titles" movies={movies} onMovieClick={go} />
+        {Object.entries(byGenre)
+          .filter(([, list]) => list.length >= 2)
+          .map(([g, list]) => <MovieRow key={g} title={g} movies={list} onMovieClick={go} />)
+        }
+      </div>
+    </div>
+  );
+}
+
+// ─── Browse View ─────────────────────────────────────────────────────────────
+function BrowseView({ movies, setView, setSelectedMovie }) {
+  const [q, setQ] = useState("");
+  const [genre, setGenre] = useState("All");
+  const [sort, setSort] = useState("newest");
+  const go = m => { setSelectedMovie(m); setView("player"); };
+
+  let list = [...movies];
+  if (q.trim()) list = list.filter(m =>
+    m.title.toLowerCase().includes(q.toLowerCase()) ||
+    m.description.toLowerCase().includes(q.toLowerCase())
+  );
+  if (genre !== "All") list = list.filter(m => Array.isArray(m.genre) && m.genre.includes(genre));
+  if (sort === "newest") list.sort((a, b) => b.year - a.year);
+  else if (sort === "rating") list.sort((a, b) => parseFloat(b.rating) - parseFloat(a.rating));
+  else if (sort === "az") list.sort((a, b) => a.title.localeCompare(b.title));
+
+  const fieldStyle = {
+    background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)",
+    borderRadius: 8, padding: "10px 14px", color: "#e8e8f0",
+    fontFamily: "'DM Sans', sans-serif", fontSize: 14, outline: "none"
+  };
+
+  return (
+    <div style={{ padding: "40px 40px 60px" }}>
+      <h1 style={{ fontFamily: "'Playfair Display', serif", color: "#e8e8f0", fontSize: 38, marginBottom: 28 }}>
+        Browse Library
+      </h1>
+      <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
+        <input value={q} onChange={e => setQ(e.target.value)}
+          placeholder="Search by title or description…"
+          style={{ ...fieldStyle, flex: 1, minWidth: 220 }}
+        />
+        <select value={sort} onChange={e => setSort(e.target.value)}
+          style={{ ...fieldStyle, cursor: "pointer" }}>
+          <option value="newest">Newest First</option>
+          <option value="rating">Highest Rated</option>
+          <option value="az">A → Z</option>
+        </select>
+      </div>
+      <div style={{ display: "flex", gap: 8, marginBottom: 32, flexWrap: "wrap" }}>
+        {["All", ...GENRES].map(g => (
+          <button key={g} onClick={() => setGenre(g)} style={{
+            background: genre === g ? "#c9a463" : "rgba(255,255,255,0.05)",
+            color: genre === g ? "#0a0a15" : "#9090b0",
+            border: genre === g ? "1px solid #c9a463" : "1px solid rgba(255,255,255,0.09)",
+            borderRadius: 20, padding: "6px 16px", cursor: "pointer",
+            fontFamily: "'DM Sans', sans-serif", fontSize: 12, fontWeight: genre === g ? 600 : 400,
+            transition: "all 0.18s"
+          }}>{g}</button>
+        ))}
+      </div>
+      {list.length > 0 ? (
+        <div style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(185px, 1fr))",
+          gap: 22
+        }}>
+          {list.map(m => <MovieCard key={m.id} movie={m} onClick={go} />)}
+        </div>
+      ) : (
+        <div style={{
+          textAlign: "center", padding: "80px 0",
+          color: "#4a4a6a", fontFamily: "'DM Sans', sans-serif", fontSize: 15
+        }}>
+          No movies found — try a different search or filter.
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Player View ─────────────────────────────────────────────────────────────
+function PlayerView({ movie, movies, setView, setSelectedMovie }) {
+  if (!movie) { setView("home"); return null; }
+  const related = movies
+    .filter(m => m.id !== movie.id && Array.isArray(m.genre) && m.genre.some(g => (movie.genre||[]).includes(g)))
+    .slice(0, 8);
+
+  const goRelated = m => { setSelectedMovie(m); window.scrollTo(0,0); };
+
+  return (
+    <div style={{ padding: "36px 40px 60px" }}>
+      <button onClick={() => setView("home")} style={{
+        background: "none", border: "none", color: "#c9a463", cursor: "pointer",
+        fontFamily: "'DM Sans', sans-serif", fontSize: 13, marginBottom: 22,
+        display: "flex", alignItems: "center", gap: 8, padding: 0
+      }}>← Back to Home</button>
+
+      {/* Video Player */}
+      <div style={{
+        width: "100%", background: "#000", borderRadius: 10,
+        overflow: "hidden", marginBottom: 30,
+        aspectRatio: "16/9", position: "relative",
+        boxShadow: "0 24px 80px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.05)"
+      }}>
+        {movie.videoUrl ? (
+          <video controls style={{ width: "100%", height: "100%", display: "block" }} src={movie.videoUrl} />
+        ) : (
+          <>
+            {movie.posterUrl && (
+              <img src={movie.posterUrl} alt="" style={{
+                position: "absolute", inset: 0, width: "100%", height: "100%",
+                objectFit: "cover", filter: "blur(6px) brightness(0.25)"
+              }} />
+            )}
+            <div style={{
+              position: "relative", zIndex: 1, height: "100%",
+              display: "flex", flexDirection: "column",
+              alignItems: "center", justifyContent: "center", gap: 12
+            }}>
+              <div style={{ fontSize: 52 }}>🎬</div>
+              <div style={{ color: "#e8e8f0", fontFamily: "'Playfair Display',serif", fontSize: 20 }}>
+                No Video Source
+              </div>
+              <div style={{ color: "#6b6b8a", fontFamily: "'DM Sans',sans-serif", fontSize: 13, textAlign: "center", maxWidth: 300 }}>
+                Add a video URL or file path in the Admin panel to enable playback.
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Info row */}
+      <div style={{ display: "flex", gap: 32, flexWrap: "wrap", marginBottom: 40 }}>
+        <div style={{ flex: 1, minWidth: 280 }}>
+          <h1 style={{
+            fontFamily: "'Playfair Display', serif", color: "#e8e8f0",
+            fontSize: 40, fontWeight: 900, marginBottom: 14
+          }}>{movie.title}</h1>
+          <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 14, flexWrap: "wrap" }}>
+            <Stars rating={movie.rating} />
+            <span style={{ color: "#3a3a5a" }}>·</span>
+            <span style={{ color: "#9090b0", fontFamily: "'DM Sans',sans-serif", fontSize: 13 }}>{movie.year}</span>
+            <span style={{ color: "#3a3a5a" }}>·</span>
+            <span style={{ color: "#9090b0", fontFamily: "'DM Sans',sans-serif", fontSize: 13 }}>{movie.duration}</span>
+          </div>
+          <GenrePills genres={movie.genre || []} />
+          <p style={{
+            color: "#a0a0bc", fontFamily: "'DM Sans', sans-serif",
+            fontSize: 15, lineHeight: 1.8, marginTop: 18
+          }}>{movie.description}</p>
+        </div>
+        {movie.posterUrl && (
+          <img src={movie.posterUrl} alt={movie.title} style={{
+            width: 200, height: 300, objectFit: "cover", borderRadius: 8,
+            boxShadow: "0 12px 40px rgba(0,0,0,0.7)",
+            flexShrink: 0, alignSelf: "flex-start"
+          }} />
+        )}
+      </div>
+
+      {/* Related */}
+      {related.length > 0 && (
+        <MovieRow title="You May Also Like" movies={related} onMovieClick={goRelated} />
+      )}
+    </div>
+  );
+}
+
+// ─── Admin View ───────────────────────────────────────────────────────────────
+const EMPTY_FORM = {
+  title: "", description: "", genre: [],
+  year: new Date().getFullYear(), duration: "", rating: "",
+  posterUrl: "", videoUrl: "", featured: false
+};
+
+function AdminView({ movies, setMovies }) {
+  const [tab, setTab] = useState("list"); // list | add | edit
+  const [editTarget, setEditTarget] = useState(null);
+  const [form, setForm] = useState({ ...EMPTY_FORM });
+  const [flash, setFlash] = useState(null); // { type: ok|err, msg }
+  const [search, setSearch] = useState("");
+
+  function showFlash(type, msg) {
+    setFlash({ type, msg });
+    setTimeout(() => setFlash(null), 3000);
+  }
+
+  function openEdit(m) {
+    setEditTarget(m);
+    setForm({ ...EMPTY_FORM, ...m, genre: Array.isArray(m.genre) ? [...m.genre] : [] });
+    setTab("edit");
+  }
+
+  function toggleGenre(g) {
+    setForm(f => ({
+      ...f, genre: f.genre.includes(g) ? f.genre.filter(x => x !== g) : [...f.genre, g]
+    }));
+  }
+
+  async function handleDelete(id) {
+    if (!window.confirm("Permanently delete this movie?")) return;
+    const updated = movies.filter(m => m.id !== id);
+    setMovies(updated);
+    await saveMovies(updated);
+    showFlash("ok", "Movie deleted.");
+  }
+
+  async function handleSubmit() {
+    if (!form.title.trim()) { showFlash("err", "Title is required."); return; }
+    let updated;
+    if (tab === "edit" && editTarget) {
+      updated = movies.map(m => m.id === editTarget.id ? { ...editTarget, ...form } : m);
+    } else {
+      updated = [{ ...form, id: uid(), createdAt: Date.now() }, ...movies];
+    }
+    setMovies(updated);
+    await saveMovies(updated);
+    showFlash("ok", tab === "edit" ? "Movie updated!" : "Movie added to library!");
+    setForm({ ...EMPTY_FORM });
+    setTab("list");
+  }
+
+  const inpStyle = {
+    width: "100%", background: "rgba(255,255,255,0.05)",
+    border: "1px solid rgba(255,255,255,0.1)",
+    borderRadius: 6, padding: "10px 14px", color: "#e8e8f0",
+    fontFamily: "'DM Sans', sans-serif", fontSize: 14, outline: "none",
+    boxSizing: "border-box", transition: "border-color 0.2s"
+  };
+
+  function Field({ label, name, type = "text", placeholder = "" }) {
+    return (
+      <div style={{ marginBottom: 18 }}>
+        <label style={{
+          display: "block", color: "#7070a0", fontFamily: "'DM Sans',sans-serif",
+          fontSize: 11, fontWeight: 600, letterSpacing: "0.09em",
+          textTransform: "uppercase", marginBottom: 7
+        }}>{label}</label>
+        <input type={type} value={form[name] ?? ""}
+          onChange={e => setForm(f => ({ ...f, [name]: type === "number" ? +e.target.value : e.target.value }))}
+          placeholder={placeholder}
+          style={inpStyle}
+          onFocus={e => e.target.style.borderColor = "#c9a463"}
+          onBlur={e => e.target.style.borderColor = "rgba(255,255,255,0.1)"}
+        />
+      </div>
+    );
+  }
+
+  const filtered = movies.filter(m =>
+    !search.trim() || m.title.toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <div style={{ padding: "40px 40px 60px" }}>
+      {/* Flash */}
+      {flash && (
+        <div style={{
+          position: "fixed", top: 76, right: 28, zIndex: 999,
+          background: flash.type === "ok" ? "rgba(40,140,80,0.9)" : "rgba(180,40,40,0.9)",
+          color: "#fff", borderRadius: 8, padding: "12px 22px",
+          fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 500,
+          backdropFilter: "blur(10px)", boxShadow: "0 8px 28px rgba(0,0,0,0.4)"
+        }}>{flash.type === "ok" ? "✓" : "✕"} {flash.msg}</div>
+      )}
+
+      <div style={{ marginBottom: 32 }}>
+        <h1 style={{ fontFamily: "'Playfair Display',serif", color: "#e8e8f0", fontSize: 34, marginBottom: 4 }}>
+          Admin Panel
+        </h1>
+        <p style={{ color: "#5a5a7a", fontFamily: "'DM Sans',sans-serif", fontSize: 13 }}>
+          Manage your movie library — add, edit, or remove titles.
+        </p>
+      </div>
+
+      {/* Tab bar */}
+      <div style={{
+        display: "flex", gap: 4, marginBottom: 30,
+        borderBottom: "1px solid rgba(255,255,255,0.07)", paddingBottom: 0
+      }}>
+        {[["list", `Library (${movies.length})`], ["add", "+ Add Movie"]].map(([t, label]) => (
+          <button key={t} onClick={() => { setTab(t); if (t === "add") setForm({ ...EMPTY_FORM }); }} style={{
+            background: "none", border: "none",
+            borderBottom: tab === t ? "2px solid #c9a463" : "2px solid transparent",
+            color: tab === t ? "#e8e8f0" : "#6b6b8a",
+            cursor: "pointer", padding: "8px 18px",
+            fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: tab === t ? 500 : 400,
+            transition: "color 0.2s"
+          }}>{label}</button>
+        ))}
+        {tab === "edit" && (
+          <button style={{
+            background: "none", border: "none",
+            borderBottom: "2px solid #c9a463", color: "#e8e8f0",
+            cursor: "pointer", padding: "8px 18px",
+            fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 500
+          }}>Editing: {editTarget?.title}</button>
+        )}
+      </div>
+
+      {/* List */}
+      {tab === "list" && (
+        <div>
+          <input value={search} onChange={e => setSearch(e.target.value)}
+            placeholder="Filter by title…"
+            style={{ ...inpStyle, maxWidth: 320, marginBottom: 20 }}
+          />
+          {filtered.length === 0 && (
+            <div style={{ textAlign: "center", color: "#3a3a5a", padding: "60px 0", fontFamily: "'DM Sans',sans-serif" }}>
+              {movies.length === 0 ? "No movies yet. Click \"+ Add Movie\" to begin." : "No matches."}
+            </div>
+          )}
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {filtered.map(m => (
+              <div key={m.id} style={{
+                display: "flex", alignItems: "center", gap: 16,
+                background: "rgba(255,255,255,0.03)",
+                border: "1px solid rgba(255,255,255,0.07)",
+                borderRadius: 8, padding: "12px 16px",
+                transition: "background 0.15s"
+              }}>
+                <div style={{
+                  width: 48, height: 68, borderRadius: 5, overflow: "hidden",
+                  flexShrink: 0, background: "#1a1a2e"
+                }}>
+                  {m.posterUrl
+                    ? <img src={m.posterUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, color: "#3a3a6a" }}>🎬</div>
+                  }
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontFamily: "'Playfair Display',serif", color: "#e8e8f0", fontSize: 15, fontWeight: 700, marginBottom: 4, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    {m.title}
+                    {m.featured && <span style={{ background: "rgba(201,164,99,0.12)", color: "#c9a463", fontSize: 9, padding: "2px 7px", borderRadius: 3, fontFamily: "'DM Sans',sans-serif", fontWeight: 700, letterSpacing: "0.08em" }}>FEATURED</span>}
+                    {m.videoUrl && <span style={{ background: "rgba(80,180,100,0.1)", color: "#5bb870", fontSize: 9, padding: "2px 7px", borderRadius: 3, fontFamily: "'DM Sans',sans-serif", fontWeight: 700, letterSpacing: "0.08em" }}>HAS VIDEO</span>}
+                  </div>
+                  <div style={{ color: "#5a5a7a", fontFamily: "'DM Sans',sans-serif", fontSize: 12 }}>
+                    {m.year} · {m.duration} · ★ {m.rating} · {(m.genre || []).join(", ")}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+                  <GhostBtn onClick={() => openEdit(m)} style={{ padding: "6px 14px", fontSize: 12 }}>
+                    ✏ Edit
+                  </GhostBtn>
+                  <button onClick={() => handleDelete(m.id)} style={{
+                    background: "rgba(200,40,40,0.08)", color: "#ff7070",
+                    border: "1px solid rgba(200,40,40,0.2)", borderRadius: 5,
+                    padding: "6px 14px", cursor: "pointer",
+                    fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: 500,
+                    transition: "background 0.15s"
+                  }}>✕ Delete</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Form */}
+      {(tab === "add" || tab === "edit") && (
+        <div style={{ maxWidth: 640 }}>
+          <Field label="Title *" name="title" placeholder="Movie title" />
+          <div style={{ marginBottom: 18 }}>
+            <label style={{ display: "block", color: "#7070a0", fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.09em", textTransform: "uppercase", marginBottom: 7 }}>
+              Description
+            </label>
+            <textarea value={form.description}
+              onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+              placeholder="Brief synopsis of the movie…"
+              rows={4} style={{ ...inpStyle, resize: "vertical" }}
+              onFocus={e => e.target.style.borderColor = "#c9a463"}
+              onBlur={e => e.target.style.borderColor = "rgba(255,255,255,0.1)"}
+            />
+          </div>
+
+          {/* Genre selector */}
+          <div style={{ marginBottom: 18 }}>
+            <label style={{ display: "block", color: "#7070a0", fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.09em", textTransform: "uppercase", marginBottom: 10 }}>
+              Genres
+            </label>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {GENRES.map(g => (
+                <button key={g} onClick={() => toggleGenre(g)} style={{
+                  background: form.genre.includes(g) ? "rgba(201,164,99,0.15)" : "rgba(255,255,255,0.04)",
+                  border: form.genre.includes(g) ? "1px solid #c9a463" : "1px solid rgba(255,255,255,0.09)",
+                  color: form.genre.includes(g) ? "#c9a463" : "#7070a0",
+                  borderRadius: 20, padding: "5px 14px", cursor: "pointer",
+                  fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: form.genre.includes(g) ? 600 : 400,
+                  transition: "all 0.18s"
+                }}>{g}</button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14, marginBottom: 0 }}>
+            <Field label="Year" name="year" type="number" placeholder="2024" />
+            <Field label="Duration" name="duration" placeholder="2h 15m" />
+            <Field label="Rating (0–10)" name="rating" placeholder="8.5" />
+          </div>
+          <Field label="Poster URL" name="posterUrl" placeholder="https://image-host.com/poster.jpg" />
+
+          <div style={{ marginBottom: 18 }}>
+            <label style={{ display: "block", color: "#7070a0", fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.09em", textTransform: "uppercase", marginBottom: 7 }}>
+              Video URL / File Path
+            </label>
+            <input type="text" value={form.videoUrl}
+              onChange={e => setForm(f => ({ ...f, videoUrl: e.target.value }))}
+              placeholder="https://cdn.example.com/movie.mp4 or /videos/film.mp4"
+              style={inpStyle}
+              onFocus={e => e.target.style.borderColor = "#c9a463"}
+              onBlur={e => e.target.style.borderColor = "rgba(255,255,255,0.1)"}
+            />
+            <p style={{ color: "#4a4a6a", fontFamily: "'DM Sans',sans-serif", fontSize: 11, marginTop: 5 }}>
+              Enter a full URL (https://…) or an absolute path to your hosted video file. Relative filenames only work if served from the same origin.
+            </p>
+          </div>
+
+          {/* Featured toggle */}
+          <div style={{ marginBottom: 28 }}>
+            <label style={{
+              display: "flex", alignItems: "center", gap: 10, cursor: "pointer",
+              color: "#9090b0", fontFamily: "'DM Sans',sans-serif", fontSize: 13
+            }}>
+              <div
+                onClick={() => setForm(f => ({ ...f, featured: !f.featured }))}
+                style={{
+                  width: 38, height: 22, borderRadius: 11, position: "relative", cursor: "pointer",
+                  background: form.featured ? "#c9a463" : "rgba(255,255,255,0.12)",
+                  transition: "background 0.25s"
+                }}>
+                <div style={{
+                  position: "absolute", top: 3, left: form.featured ? 19 : 3,
+                  width: 16, height: 16, borderRadius: "50%",
+                  background: form.featured ? "#0a0a15" : "#6b6b8a",
+                  transition: "left 0.25s"
+                }} />
+              </div>
+              Feature on home hero banner
+            </label>
+          </div>
+
+          <div style={{ display: "flex", gap: 12 }}>
+            <GoldBtn onClick={handleSubmit}>
+              {tab === "edit" ? "💾 Save Changes" : "＋ Add to Library"}
+            </GoldBtn>
+            <GhostBtn onClick={() => { setForm({ ...EMPTY_FORM }); setTab("list"); }}>
+              Cancel
+            </GhostBtn>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Static Page Shell ───────────────────────────────────────────────────────
+function PageShell({ title, subtitle, children }) {
+  return (
+    <div style={{ padding: "60px 40px 80px", maxWidth: 780, margin: "0 auto" }}>
+      <div style={{ marginBottom: 40 }}>
+        <div style={{
+          color: "#c9a463", fontFamily: "'DM Sans',sans-serif",
+          fontSize: 10, fontWeight: 600, letterSpacing: "0.22em",
+          textTransform: "uppercase", marginBottom: 14,
+          display: "flex", alignItems: "center", gap: 10
+        }}>
+          <span style={{ display: "inline-block", width: 28, height: 1, background: "#c9a463" }} />
+          CINÉMA
+        </div>
+        <h1 style={{
+          fontFamily: "'Playfair Display',serif", color: "#e8e8f0",
+          fontSize: 42, fontWeight: 900, marginBottom: 10, lineHeight: 1.1
+        }}>{title}</h1>
+        {subtitle && <p style={{ color: "#6b6b8a", fontFamily: "'DM Sans',sans-serif", fontSize: 14 }}>{subtitle}</p>}
+      </div>
+      <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 36 }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Section({ heading, children }) {
+  return (
+    <div style={{ marginBottom: 36 }}>
+      <h2 style={{
+        fontFamily: "'Playfair Display',serif", color: "#c9a463",
+        fontSize: 20, fontWeight: 700, marginBottom: 12
+      }}>{heading}</h2>
+      <div style={{
+        color: "#a0a0bc", fontFamily: "'DM Sans',sans-serif",
+        fontSize: 14, lineHeight: 1.85
+      }}>{children}</div>
+    </div>
+  );
+}
+
+// ─── About View ───────────────────────────────────────────────────────────────
+function AboutView() {
+  return (
+    <PageShell title="About CINÉMA" subtitle="Your personal movie streaming platform">
+      <Section heading="What is CINÉMA?">
+        CINÉMA is a self-hosted movie streaming platform built for film lovers who want a beautiful, distraction-free way to organise and watch their personal video library. It combines a curated cinema aesthetic with practical tools — so your collection looks as good as it plays.
+      </Section>
+      <Section heading="How it Works">
+        <p style={{ marginBottom: 10 }}>
+          CINÉMA connects directly to your own video files. Through the Admin panel you can add any movie to the library by entering its title, description, genre, year, rating, a poster image URL, and the URL or file path to the video itself.
+        </p>
+        <p>
+          Once added, your movies appear on the home screen, in the browsable library, and can be played instantly in the built-in HTML5 player — no third-party services required.
+        </p>
+      </Section>
+      <Section heading="Features">
+        <ul style={{ paddingLeft: 20, lineHeight: 2.1 }}>
+          <li>Cinematic home screen with a featured hero banner</li>
+          <li>Horizontal genre rows for quick discovery</li>
+          <li>Full browsing with search, genre filters, and sorting</li>
+          <li>Built-in HTML5 video player with poster backdrop</li>
+          <li>Admin panel to add, edit, and delete movies</li>
+          <li>Persistent local database — your library survives refreshes</li>
+          <li>"You May Also Like" related film suggestions</li>
+        </ul>
+      </Section>
+      <Section heading="Built By">
+        CINÉMA was created and is maintained by <strong style={{ color: "#e8e8f0" }}>Shaz Ghumrani</strong>. For questions, feedback, or collaboration, feel free to reach out via the Contact page.
+      </Section>
+    </PageShell>
+  );
+}
+
+// ─── Privacy Policy View ──────────────────────────────────────────────────────
+function PrivacyView() {
+  const updated = "31 May 2026";
+  return (
+    <PageShell title="Privacy Policy" subtitle={`Last updated: ${updated}`}>
+      <Section heading="Overview">
+        Your privacy matters. CINÉMA is designed as a personal, self-hosted platform. We do not collect, sell, or share your personal data with any third party. This policy explains what information the platform stores and how it is used.
+      </Section>
+      <Section heading="Data We Store">
+        <p style={{ marginBottom: 10 }}>
+          CINÉMA stores your movie library data (titles, descriptions, poster URLs, video URLs, and metadata you enter) locally in your browser using a key-value storage system. This data never leaves your device and is not transmitted to any external server.
+        </p>
+        <p>
+          No account registration, login, or personal identification is required or collected. We do not store your name, email address, IP address, or browsing behaviour.
+        </p>
+      </Section>
+      <Section heading="Third-Party Services">
+        <p style={{ marginBottom: 10 }}>
+          CINÉMA loads fonts from <strong style={{ color: "#e8e8f0" }}>Google Fonts</strong> (fonts.googleapis.com). This request is made by your browser directly to Google's servers and is subject to Google's own privacy policy.
+        </p>
+        <p>
+          Poster images are loaded from whatever URLs you enter in the Admin panel. If you use external image hosts (e.g. Unsplash, TMDB), those requests are governed by the respective host's privacy policy.
+        </p>
+      </Section>
+      <Section heading="Cookies">
+        CINÉMA does not use cookies, tracking pixels, or any form of analytics. No advertising networks are involved.
+      </Section>
+      <Section heading="Data Retention & Deletion">
+        All library data is stored in your browser's local storage. You can clear it at any time by visiting the Admin panel, deleting individual titles, or clearing your browser's site data. We have no copy of your data and cannot recover it if deleted.
+      </Section>
+      <Section heading="Changes to This Policy">
+        If this policy is updated, the "Last updated" date at the top of this page will reflect the change. Continued use of the platform after a policy update constitutes acceptance of the revised terms.
+      </Section>
+      <Section heading="Contact">
+        For any privacy-related questions, please contact us at{" "}
+        <a href="mailto:shazghumrani@gmail.com" style={{ color: "#c9a463", textDecoration: "none" }}>
+          shazghumrani@gmail.com
+        </a>.
+      </Section>
+    </PageShell>
+  );
+}
+
+// ─── Contact View ─────────────────────────────────────────────────────────────
+function ContactView() {
+  const [name, setName] = useState("");
+  const [msg, setMsg] = useState("");
+  const [sent, setSent] = useState(false);
+
+  const inpStyle = {
+    width: "100%", background: "rgba(255,255,255,0.05)",
+    border: "1px solid rgba(255,255,255,0.1)", borderRadius: 7,
+    padding: "11px 14px", color: "#e8e8f0",
+    fontFamily: "'DM Sans',sans-serif", fontSize: 14,
+    outline: "none", boxSizing: "border-box", transition: "border-color 0.2s"
+  };
+
+  function handleSend() {
+    if (!name.trim() || !msg.trim()) return;
+    const subject = encodeURIComponent(`CINÉMA — Message from ${name}`);
+    const body = encodeURIComponent(`Name: ${name}\n\n${msg}`);
+    window.open(`mailto:shazghumrani@gmail.com?subject=${subject}&body=${body}`, "_blank");
+    setSent(true);
+  }
+
+  return (
+    <PageShell title="Contact Us" subtitle="We'd love to hear from you">
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 48, flexWrap: "wrap" }}>
+        {/* Left — info */}
+        <div>
+          <Section heading="Get in Touch">
+            Have a question, a suggestion, or just want to say hello? Send a message using the form or reach out directly by email.
+          </Section>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            {/* Email card */}
+            <a href="mailto:shazghumrani@gmail.com" style={{ textDecoration: "none" }}>
+              <div style={{
+                display: "flex", alignItems: "center", gap: 16,
+                background: "rgba(201,164,99,0.07)", border: "1px solid rgba(201,164,99,0.2)",
+                borderRadius: 10, padding: "18px 20px", cursor: "pointer",
+                transition: "background 0.2s"
+              }}>
+                <div style={{
+                  width: 42, height: 42, borderRadius: "50%",
+                  background: "rgba(201,164,99,0.15)", border: "1px solid rgba(201,164,99,0.3)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: 18, flexShrink: 0
+                }}>✉</div>
+                <div>
+                  <div style={{ color: "#9090b0", fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 3 }}>Email</div>
+                  <div style={{ color: "#c9a463", fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 500 }}>shazghumrani@gmail.com</div>
+                </div>
+              </div>
+            </a>
+
+            {/* Response time */}
+            <div style={{
+              display: "flex", alignItems: "center", gap: 16,
+              background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)",
+              borderRadius: 10, padding: "18px 20px"
+            }}>
+              <div style={{
+                width: 42, height: 42, borderRadius: "50%",
+                background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                fontSize: 18, flexShrink: 0
+              }}>⏱</div>
+              <div>
+                <div style={{ color: "#9090b0", fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 3 }}>Response Time</div>
+                <div style={{ color: "#a0a0bc", fontFamily: "'DM Sans',sans-serif", fontSize: 14 }}>Usually within 24–48 hours</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right — form */}
+        <div>
+          {sent ? (
+            <div style={{
+              background: "rgba(80,160,100,0.1)", border: "1px solid rgba(80,160,100,0.25)",
+              borderRadius: 10, padding: "32px 24px", textAlign: "center"
+            }}>
+              <div style={{ fontSize: 36, marginBottom: 12 }}>✓</div>
+              <div style={{ fontFamily: "'Playfair Display',serif", color: "#e8e8f0", fontSize: 20, marginBottom: 8 }}>Message Ready!</div>
+              <div style={{ color: "#8080a0", fontFamily: "'DM Sans',sans-serif", fontSize: 13 }}>Your email client has opened with your message pre-filled. Just hit Send.</div>
+              <button onClick={() => { setSent(false); setName(""); setMsg(""); }} style={{
+                marginTop: 20, background: "none", border: "1px solid rgba(201,164,99,0.3)",
+                color: "#c9a463", borderRadius: 6, padding: "8px 20px", cursor: "pointer",
+                fontFamily: "'DM Sans',sans-serif", fontSize: 13
+              }}>Send Another</button>
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <div>
+                <label style={{ display: "block", color: "#7070a0", fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.09em", textTransform: "uppercase", marginBottom: 7 }}>Your Name</label>
+                <input value={name} onChange={e => setName(e.target.value)} placeholder="John Doe" style={inpStyle}
+                  onFocus={e => e.target.style.borderColor = "#c9a463"}
+                  onBlur={e => e.target.style.borderColor = "rgba(255,255,255,0.1)"}
+                />
+              </div>
+              <div>
+                <label style={{ display: "block", color: "#7070a0", fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: "0.09em", textTransform: "uppercase", marginBottom: 7 }}>Message</label>
+                <textarea value={msg} onChange={e => setMsg(e.target.value)} placeholder="Write your message here…" rows={6} style={{ ...inpStyle, resize: "vertical" }}
+                  onFocus={e => e.target.style.borderColor = "#c9a463"}
+                  onBlur={e => e.target.style.borderColor = "rgba(255,255,255,0.1)"}
+                />
+              </div>
+              <GoldBtn onClick={handleSend} style={{ alignSelf: "flex-start" }}>
+                ✉ &nbsp;Open in Email App
+              </GoldBtn>
+              <p style={{ color: "#4a4a6a", fontFamily: "'DM Sans',sans-serif", fontSize: 11, lineHeight: 1.6 }}>
+                Clicking the button opens your default email client with this message pre-filled and addressed to shazghumrani@gmail.com.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </PageShell>
+  );
+}
+
+// ─── Footer ───────────────────────────────────────────────────────────────────
+function Footer({ setView }) {
+  const link = (label, view) => (
+    <button onClick={() => setView(view)} style={{
+      background: "none", border: "none", color: "#5a5a7a", cursor: "pointer",
+      fontFamily: "'DM Sans',sans-serif", fontSize: 12, padding: 0,
+      transition: "color 0.2s"
+    }}
+    onMouseEnter={e => e.target.style.color = "#c9a463"}
+    onMouseLeave={e => e.target.style.color = "#5a5a7a"}
+    >{label}</button>
+  );
+
+  return (
+    <footer style={{
+      borderTop: "1px solid rgba(255,255,255,0.06)",
+      padding: "36px 40px",
+      display: "flex", flexWrap: "wrap", alignItems: "center",
+      justifyContent: "space-between", gap: 20
+    }}>
+      <div>
+        <div style={{ fontFamily: "'Playfair Display',serif", color: "#c9a463", fontSize: 16, fontWeight: 900, marginBottom: 4 }}>
+          ◈ CINÉMA
+        </div>
+        <div style={{ color: "#3a3a5a", fontFamily: "'DM Sans',sans-serif", fontSize: 11 }}>
+          © {new Date().getFullYear()} Shaz Ghumrani. All rights reserved.
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 24, flexWrap: "wrap", alignItems: "center" }}>
+        {link("Home", "home")}
+        {link("Browse", "browse")}
+        {link("About", "about")}
+        {link("Privacy Policy", "privacy")}
+        {link("Contact", "contact")}
+        <a href="mailto:shazghumrani@gmail.com" style={{
+          color: "#5a5a7a", fontFamily: "'DM Sans',sans-serif", fontSize: 12,
+          textDecoration: "none", transition: "color 0.2s"
+        }}
+        onMouseEnter={e => e.target.style.color = "#c9a463"}
+        onMouseLeave={e => e.target.style.color = "#5a5a7a"}
+        >shazghumrani@gmail.com</a>
+      </div>
+    </footer>
+  );
+}
+
+// ─── App ─────────────────────────────────────────────────────────────────────
+export default function App() {
+  const [view, setView] = useState("home");
+  const [movies, setMovies] = useState([]);
+  const [selectedMovie, setSelectedMovie] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    loadMovies().then(data => { setMovies(data); setLoading(false); });
+  }, []);
+
+  if (loading) {
+    return (
+      <div style={{
+        minHeight: "100vh", background: "#080810",
+        display: "flex", flexDirection: "column",
+        alignItems: "center", justifyContent: "center", gap: 16
+      }}>
+        <div style={{
+          fontFamily: "'Playfair Display',serif", color: "#c9a463",
+          fontSize: 26, letterSpacing: "-0.01em"
+        }}>◈ CINÉMA</div>
+        <div style={{
+          width: 40, height: 2, background: "linear-gradient(to right, #c9a463, transparent)",
+          animation: "pulse 1.2s ease-in-out infinite"
+        }} />
+      </div>
+    );
+  }
+
+  const handleSetView = v => { setView(v); window.scrollTo(0, 0); };
+
+  return (
+    <div style={{ minHeight: "100vh", background: "#080810", color: "#e8e8f0" }}>
+      <style>{`
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body, html { background: #080810; }
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #252540; border-radius: 3px; }
+        input::placeholder, textarea::placeholder { color: #3a3a5a; }
+        select option { background: #0f0f1a; color: #e8e8f0; }
+        video { background: #000; }
+        @keyframes pulse { 0%,100%{opacity:.3} 50%{opacity:1} }
+      `}</style>
+      <Navbar view={view} setView={handleSetView} movies={movies} />
+      <main>
+        {view === "home" && (
+          <HomeView movies={movies} setView={handleSetView} setSelectedMovie={setSelectedMovie} />
+        )}
+        {view === "browse" && (
+          <BrowseView movies={movies} setView={handleSetView} setSelectedMovie={setSelectedMovie} />
+        )}
+        {view === "player" && (
+          <PlayerView key={selectedMovie?.id} movie={selectedMovie} movies={movies} setView={handleSetView} setSelectedMovie={setSelectedMovie} />
+        )}
+        {view === "admin" && (
+          <AdminView movies={movies} setMovies={setMovies} />
+        )}
+        {view === "about" && <AboutView />}
+        {view === "privacy" && <PrivacyView />}
+        {view === "contact" && <ContactView />}
+      </main>
+      <Footer setView={handleSetView} />
+    </div>
+  );
+}
